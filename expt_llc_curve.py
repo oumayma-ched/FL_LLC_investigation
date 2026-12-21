@@ -132,7 +132,7 @@ def cfg():
         "model_name": "resnet18",
         "data_name": "cifar10",
         "label_noise_level": None,
-        "layer_width_factor": 12,
+        "layer_width_factor": 8,
     }
     training_config = {
         "optim": "adam",
@@ -144,9 +144,9 @@ def cfg():
     }
     force_realisable = False 
     seed = 42
-    logging_period = 200 
+    logging_period = 100
     verbose = False
-    do_plot = False
+    do_plot = True
 @ex.automain
 def run_expriment(
         _run,
@@ -162,7 +162,7 @@ def run_expriment(
         do_plot,
 ):
     #seeding
-    np.random.seed()
+    np.random.seed(seed)
     rngkey = jax.random.PRNGKey(seed)
     tf.random.set_seed(seed)
 
@@ -322,6 +322,7 @@ def run_expriment(
     if do_plot:
         df = pd.DataFrame(_run.info)
         fig, ax = plt.subplots()
+        
         ax.plot(df['t'], df['train_loss'], label='Train Loss')
         ax.set_xlabel('Training Steps')
         ax.set_ylabel('Loss')
@@ -340,4 +341,18 @@ def run_expriment(
         filepath = f"llc_curve_plot_{expt_name}_{seed}.pdf"
         fig.savefig(filepath, bbox_inches="tight")
         print(f"Image saved at: {filepath}")
+
+        # Accuracy figure
+        fig_acc, ax_acc = plt.subplots()
+        ax_acc.plot(df["t"], df["train_acc"], "b-o", markersize=3, label="Train Accuracy")
+        ax_acc.plot(df["t"], df["test_acc"], "r-o", markersize=3, label="Test Accuracy")
+        ax_acc.set_xlabel("Training Steps")
+        ax_acc.set_ylabel("Accuracy")
+        ax_acc.set_ylim(0, 1)
+        ax_acc.grid(alpha=0.3)
+        ax_acc.legend(loc="lower right")
+        ax_acc.set_title(title, fontsize="large")
+        acc_filepath = f"accuracy_plot_{expt_name}_{seed}.pdf"
+        fig_acc.savefig(acc_filepath, bbox_inches="tight")
+        print(f"Image saved at: {acc_filepath}")
     return
