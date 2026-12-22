@@ -4,7 +4,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-ALGORITHMS  = ["fedavg", "fedprox", "scaffold", "fedsam", "fedcg"]
+ALGORITHMS  = ["fedavg", "fedprox", "scaffold", "fedsam", "fedcg", "central"]
 PARTITIONS = ["iid", "0.5", "0.1"]
 PROBE_SIZE = 2000
 PROBE_SEED = 12345
@@ -142,11 +142,11 @@ def batches(n,bs,gen):
     for i in range(0,n,bs):
         yield perm[i:i+bs]
         
-def local_train(model, X,Y, algo, w_global, gen, dev, state, lr):
+def local_train(model, X,Y, algo, w_global, gen, dev, state, lr, epochs=None):
     params = list(model.parameters())
     model.train()
     steps = 0
-    for _ in range(HP["local_epochs"]):
+    for _ in range(HP["local_epochs"] if epochs is None else epochs):
         for b in batches(len(Y), HP["batch_size"], gen):
             xb,yb = X[b].to(dev), Y[b].to(dev)
             if algo == "fedsam":
@@ -253,9 +253,17 @@ def run_one(algo, part, seed, data, data_name, out_dir, dev, overwrite=False):
             continue
         # partial participation: m_active clients drawn at random, local lr decayed per round
         lr_r = HP["lr"] * HP["lr_decay"] ** r
-        selected = np.sort(sel_rng.choice(n_tr, size=m_active, replace=False))
+        if algo == "central":
+            # centralized baseline: one "round" = one SGD epoch over the pooled data of all
+            # training clients (same model, batch size, lr schedule, weight decay, clipping).
+            # Same sample budget as one FL round (10% of clients x 10 local epochs ~ 1 epoch).
+            set_vec(model, w_g.clone())
+            w_g, _ = local_train(model, Xpool, Ypool, algo, w_g, gen, dev, state, lr_r, epochs=1)
+            selected = np.arange(n_tr)
+        else:
+            selected = np.sort(sel_rng.choice(n_tr, size=m_active, replace=False))
         new_ws, new_cs = [], []
-        for k in selected:
+        for k in ([] if algo == "central" else selected):
             X, Y = clients[k]
             set_vec(model, w_g.clone())
             if algo == "scaffold":
@@ -269,10 +277,11 @@ def run_one(algo, part, seed, data, data_name, out_dir, dev, overwrite=False):
         #   delta = w_g - avg;  m = beta*m + delta;  w_g = w_g - server_lr * m
         # server_lr=1, beta=0 is plain FedAvg; beta>0 is FedAvgM (Hsu et al. 2019), which damps
         # the round-to-round jumps from partial participation on non-IID clients
-        a = sizes[selected] / sizes[selected].sum()
-        w_avg = sum(float(ak) * w for ak, w in zip(a, new_ws))
-        server_m = HP["server_momentum"] * server_m + (w_g - w_avg)
-        w_g = w_g - HP["server_lr"] * server_m
+        if algo != "central":
+            a = sizes[selected] / sizes[selected].sum()
+            w_avg = sum(float(ak) * w for ak, w in zip(a, new_ws))
+            server_m = HP["server_momentum"] * server_m + (w_g - w_avg)
+            w_g = w_g - HP["server_lr"] * server_m
         if algo == "scaffold":         # only active clients refresh c_i; c += sum(dc_i) / N
             delta = sum(c_new - state["c_all"][k] for c_new, k in zip(new_cs, selected))
             state["c"] = state["c"] + delta / n_tr
@@ -457,7 +466,8 @@ def main():
                                              "Then run llc.py on the output folder.")
     ap.add_argument("--data", default="cifar10")
     ap.add_argument("--out", default="zoo")
-    ap.add_argument("--algos", nargs="+", default=[a for a in ALGORITHMS if a != "fedcg"])
+    ap.add_argument("--algos", nargs="+", type=str.lower, choices=ALGORITHMS,
+                    default=[a for a in ALGORITHMS if a not in ("fedcg", "central")])
     ap.add_argument("--partitions", nargs="+", default=PARTITIONS)
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2, 3, 4])
     ap.add_argument("--rounds", type=int, default=HP["rounds"])

@@ -6,9 +6,10 @@ Needs runs whose checkpoints were measured by llc.py (i.e. run WITHOUT --final-o
     py plot_trajectory.py zoo_vgg --runs fedavg_0.1_0 fedavg_0.1_1 scaffold_0.1_0 scaffold_0.1_1 --out traj_0.1.pdf
 
 Panels (shared colour per run):
-  (a) train accuracy (solid) and test accuracy (dashed) vs round
+  (a) test accuracy (solid) and held-out-client accuracy (dashed) vs round
   (b) lambda-hat at each checkpoint vs round (hollow marker = unhealthy estimate)
-  (c) lambda-hat vs train accuracy at the same checkpoints -> compares runs at matched fit
+  (c) training loss (pooled data of all training clients) vs round, log scale
+  (d) running lambda-hat over the SGLD iterations at w* (mean over chains): has the estimate settled?
 """
 import argparse
 import json
@@ -46,15 +47,29 @@ def main():
     if len(a.runs) > len(SERIES):
         raise SystemExit(f"at most {len(SERIES)} runs per figure")
 
-    fig, axes = plt.subplots(1, 3, figsize=(13, 3.8))
-    ax_acc, ax_llc, ax_fit = axes
+    fig, axes = plt.subplots(2, 2, figsize=(11, 7.6))
+    ax_acc, ax_llc, ax_fit, ax_sgld = axes.ravel()
     for i, name in enumerate(a.runs):
         r = load(a.folder, name)
         c = SERIES[i]
         cur = sorted(r["curve"], key=lambda e: e["round"])
         rounds = [e["round"] for e in cur]
-        ax_acc.plot(rounds, [e["train_acc"] for e in cur], color=c, lw=2, label=name)
-        ax_acc.plot(rounds, [e["test_acc"] for e in cur], color=c, lw=2, ls="--")
+        ax_acc.plot(rounds, [e["test_acc"] for e in cur], color=c, lw=2, label=name)
+        ax_acc.plot(rounds, [e["heldout_acc"] for e in cur], color=c, lw=2, ls="--")
+        ax_fit.plot(rounds, [e["train_loss"] for e in cur], color=c, lw=2)   # (c) training loss
+
+        # (d) running lambda-hat over the SGLD iterations at w* (mean over chains)
+        det = r.get("llc_detail") or {}
+        if det.get("traces"):
+            burn = (r.get("llc_cfg") or {}).get("burnin", 0)
+            T = min(len(t) for t in det["traces"])
+            mean_L = [sum(t[s] for t in det["traces"]) / len(det["traces"]) for s in range(T)]
+            run, tot = [], 0.0
+            for k, s in enumerate(range(burn, T)):
+                tot += mean_L[s]
+                run.append(det["nbeta"] * (tot / (k + 1) - det["L0"]))
+            ax_sgld.plot(range(burn + 1, T + 1), run, color=c, lw=2)
+            ax_sgld.axvline(burn, color=INK2, lw=0.8, ls=":")
 
         pts = [e for e in cur if e.get("llc") is not None]
         if len(pts) < 2:
@@ -62,32 +77,33 @@ def main():
         if not pts:
             continue
         ok = [e.get("llc_healthy", True) for e in pts]
-        x, y, acc = [e["round"] for e in pts], [e["llc"] for e in pts], [e["train_acc"] for e in pts]
+        x, y = [e["round"] for e in pts], [e["llc"] for e in pts]
         ax_llc.plot(x, y, color=c, lw=2)
-        ax_fit.plot(acc, y, color=c, lw=2)
-        for xi, yi, ai, h in zip(x, y, acc, ok):
+        for xi, yi, h in zip(x, y, ok):
             kw = dict(s=50, zorder=3, edgecolors=c if not h else "white", linewidths=1.5 if not h else 2,
                       facecolors="white" if not h else c)
             ax_llc.scatter([xi], [yi], **kw)
-            ax_fit.scatter([ai], [yi], **kw)
         ws = r.get("w_star_round")
         if ws is not None:
             ax_llc.axvline(ws, color=c, lw=0.8, ls=":")
 
-    ax_acc.set_title("(a) Accuracy (solid = train, dashed = test)", fontsize=10, color=INK)
+    ax_acc.set_title("(a) Accuracy (solid = test, dashed = held-out clients)", fontsize=10, color=INK)
     ax_acc.set_xlabel("round", color=INK2); ax_acc.set_ylabel("accuracy", color=INK2)
     ax_llc.set_title(r"(b) $\hat\lambda$ at checkpoints (dotted = $w^*$ round)", fontsize=10, color=INK)
     ax_llc.set_xlabel("round", color=INK2); ax_llc.set_ylabel(r"$\hat\lambda$", color=INK2)
-    ax_fit.set_title(r"(c) $\hat\lambda$ vs train accuracy (matched fit)", fontsize=10, color=INK)
-    ax_fit.set_xlabel("train accuracy", color=INK2); ax_fit.set_ylabel(r"$\hat\lambda$", color=INK2)
-    for ax in axes:
+    ax_fit.set_title("(c) Training loss (log scale)", fontsize=10, color=INK)
+    ax_fit.set_xlabel("round", color=INK2); ax_fit.set_ylabel("training loss", color=INK2)
+    ax_fit.set_yscale("linear")
+    ax_sgld.set_title(r"(d) Running $\hat\lambda$ over SGLD iterations at $w^*$ (dotted = end of burn-in)",
+                      fontsize=10, color=INK)
+    ax_sgld.set_xlabel("SGLD iteration", color=INK2); ax_sgld.set_ylabel(r"running $\hat\lambda$", color=INK2)
+    for ax in axes.ravel():
         style(ax)
     ax_llc.axhline(0, color=INK2, lw=0.8)
-    ax_fit.axhline(0, color=INK2, lw=0.8)
     fig.legend(*ax_acc.get_legend_handles_labels(), loc="upper center", ncol=len(a.runs),
-               frameon=False, fontsize=9, bbox_to_anchor=(0.5, 1.03))
-    fig.text(0.99, -0.02, "hollow marker = unhealthy SGLD estimate", ha="right", fontsize=7, color=INK2)
-    fig.tight_layout(rect=(0, 0, 1, 0.93))
+               frameon=False, fontsize=9, bbox_to_anchor=(0.5, 1.01))
+    fig.text(0.99, -0.01, "hollow marker = unhealthy SGLD estimate", ha="right", fontsize=7, color=INK2)
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
 
     out = a.out or os.path.join(a.folder, "analysis", "trajectory.pdf")
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
