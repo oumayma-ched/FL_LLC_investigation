@@ -3,7 +3,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-https://claude.ai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A49849%2Fcallback&scope=org%3Acreate_api_key+user%3Aprofile+user%3Ainference+user%3Asessions%3Aclaude_code+user%3Amcp_servers+user%3Afile_upload+user%3Aplugins+user%3Aprivacy_consents%3Awrite+org%3Adesktop_config&code_challenge=crco62O1Kp8vaGDszZRX8LLXExPOMMJnpPj1bNC-rpY&code_challenge_method=S256&state=mdgxrdkYGvDCdUnrj5HHl9IIF4sm4hf8OSVOQfyRPbQ
+https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=org%3Acreate_api_key+user%3Aprofile+user%3Ainference+user%3Asessions%3Aclaude_code+user%3Amcp_servers+user%3Afile_upload+user%3Aplugins+user%3Aprivacy_consents%3Awrite+org%3Adesktop_config&code_challenge=4GY8L90NSkuhuLChJ-xF8LSLJ74TRk2DHn-PdyZWeQI&code_challenge_method=S256&state=NKf6PU2KspR2bIzP7RQLxmLgqSKgV_6kNBApredvuuo
 ALGORITHMS  = ["fedavg", "fedprox", "scaffold", "fedsam", "fedcg", "central"]
 PARTITIONS = ["iid", "0.5", "0.1"]
 PROBE_SIZE = 2000
