@@ -1,0 +1,19 @@
+I have LLC estimation runs for ResNet models in a federated learning experiment (FedAvg and SCAFFOLD). I need a diagnostic script that checks whether each LLC estimate was taken at a valid loss minimum by analyzing the SGLD loss trace.
+
+The script should:
+
+1. Load every LLC estimation run's SGLD loss trace (the per-step minibatch loss values recorded during the SGLD sampling phase, after burn-in). Look for these in my results files — they may be stored as loss traces, loss histories, or chain diagnostics in JSON, pickle, or PT files. Search the codebase for where the SGLD sampler records per-step loss values (look in llc.py, tune_llc, or similar files).
+
+2. For each run, compute and report:
+   - Whether the trace trends downward (linear regression slope on the post-burn-in trace; flag if slope is significantly negative, p < 0.05)
+   - Whether the trace ever drops below the initial loss L(w*) (count how many steps are below, as a percentage)
+   - The coefficient of variation of the trace (flatness measure — flat is good)
+
+3. Generate a summary plot: one subplot per model (rows = algorithms FedAvg/SCAFFOLD, columns = seeds or checkpoints), each showing the SGLD loss trace with a horizontal red dashed line at L(w*). Title each subplot with the model name, algorithm, and the LLC value.
+
+4. Print a summary table flagging which estimates are suspect:
+   - RED: slope is negative and >5% of steps are below L(w*)
+   - YELLOW: slope is negative but <5% below, or trace CV > 0.3
+   - GREEN: flat trace, no steps below L(w*)
+
+Start by searching my codebase for where SGLD traces are stored and what format the LLC results are saved in. Then build the diagnostic from what you find. If traces aren't saved, modify the LLC estimation code to save them and tell me which files you changed.
